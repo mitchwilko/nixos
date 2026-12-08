@@ -31,12 +31,11 @@
       #   isReadOnly = false;
       # };
 
-      # Optional: hardware transcoding (Intel/AMD VAAPI / QSV).
-      # Also uncomment the /dev/dri entries in allowedDevices.
-      # "/dev/dri" = {
-      #   hostPath = "/dev/dri";
-      #   isReadOnly = false;
-      # };
+      # Hardware transcoding (Intel Quick Sync on the UHD 770).
+      "/dev/dri" = {
+        hostPath = "/dev/dri";
+        isReadOnly = false;
+      };
     };
 
     allowedDevices = [
@@ -45,15 +44,20 @@
         modifier = "rw";
       }
 
-      # Hardware transcoding:
-      # { node = "/dev/dri/renderD128"; modifier = "rw"; }
-      # { node = "/dev/dri/card0";      modifier = "rw"; }
+      # Hardware transcoding.
+      { node = "/dev/dri/renderD128"; modifier = "rw"; }
+      { node = "/dev/dri/card1";      modifier = "rw"; }
     ];
 
     config = { config, pkgs, lib, ... }: {
 
       # ------------------------------------------------------------
       # Tailscale
+      #
+      # The container joins the tailnet as "jellyfin".
+      # First boot: run
+      #   sudo nixos-container root-login jellyfin
+      #   tailscale up
       # ------------------------------------------------------------
 
       services.tailscale.enable = true;
@@ -75,19 +79,25 @@
       };
 
       # Hardware transcoding: let the jellyfin user use the GPU.
-      # users.users.jellyfin.extraGroups = [ "video" "render" ];
-      # hardware.graphics = {
-      #   enable = true;
-      #   extraPackages = with pkgs; [
-      #     intel-media-driver   # Intel Broadwell+ (iHD)
-      #     # vpl-gpu-rt         # Intel QSV on 11th gen+
-      #   ];
-      # };
+      users.users.jellyfin.extraGroups = [ "video" "render" ];
+
+      hardware.graphics = {
+        enable = true;
+        extraPackages = with pkgs; [
+          intel-media-driver     # VA-API driver (iHD) for 12th gen
+          vpl-gpu-rt             # Quick Sync (oneVPL) runtime, 11th gen+
+          intel-compute-runtime  # OpenCL, for HDR tone mapping
+        ];
+      };
+
+      # Lets you run `vainfo` inside the container to test the GPU.
+      environment.sessionVariables.LIBVA_DRIVER_NAME = "iHD";
 
       environment.systemPackages = [
         pkgs.jellyfin
         pkgs.jellyfin-web
         pkgs.jellyfin-ffmpeg
+        pkgs.libva-utils
       ];
 
       # ------------------------------------------------------------

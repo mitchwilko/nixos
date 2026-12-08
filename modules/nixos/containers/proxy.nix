@@ -38,12 +38,19 @@
           plugins = [
             "github.com/caddy-dns/cloudflare@v0.2.4"
           ];
-          hash = "sha256-xRJ5evsAJ2akg47j3Bt6YDXJOgX88B/rKNP50KSVyNY=";
+          hash = "sha256-tubXIDCJnO2mvdnPlZclwDhNGaeeYLSt7lnni3+pXDo=";
         };
 
         configFile = pkgs.writeText "Caddyfile" ''
+          # {
+          #   acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+          # }
+
           {
-            acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+            cert_issuer acme {
+              dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+              resolvers 1.1.1.1 1.0.0.1
+            }
           }
 
           technitium.samwilko.com {
@@ -82,7 +89,7 @@
           }
 
           jellyfin.samwilko.com {
-            reverse_proxy jellyfin.bream-betta.ts.net:8089
+            reverse_proxy jellyfin.bream-betta.ts.net:8096
           }
 
           guac.samwilko.com {

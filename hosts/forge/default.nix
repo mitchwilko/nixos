@@ -11,6 +11,7 @@
       ../../modules/common
       ../../modules/common/fonts
       ../../modules/nixos
+      ../../modules/nixos/networking/nat.nix
       ../../modules/nixos/distributedBuilder
       ../../modules/nixos/gui/display_manager.nix
       ../../modules/nixos/gui/i3.nix
@@ -18,6 +19,8 @@
       ../../modules/nixos/remoteDesktop/xrdp.nix
       ../../modules/nixos/virtualisation/docker.nix
       ../../modules/nixos/virtualisation/qemu.nix
+      ../../modules/nixos/containers/jellyfin.nix
+      ../../modules/nixos/containers/calibre
     ];
 
   # Bootloader.
@@ -32,6 +35,7 @@
   hardware.graphics.enable = true;
 
   networking.hostName = "forge"; # Define your hostname.
+  myNetwork.externalInterface = "eno1"; # Required for containers
 
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions

@@ -159,31 +159,37 @@ vim.keymap.set('n', '<C-w>\"', '<CMD>split | Oil<CR>', { desc = 'Open Oil in hor
 -- (e.g. an "atlas" colorscheme) with 'muted' and 'amber' keys, each
 -- a {guicolor, ctermcolor} pair.
 -- =====================================================
-vim.g.comment_highlight_toggled = 1
+vim.g.syntax_state = vim.g.syntax_state or 1
 
-local function toggle_comment_color()
-  local fg
-
-  if vim.g.comment_highlight_toggled == 1 then
-    -- revert to atlas's own comment color
-    fg = vim.g.atlas_colors["amber"]
-    vim.g.comment_highlight_toggled = 2
-    print("Comment color: amber")
-  elseif vim.g.comment_highlight_toggled == 2 then
-    -- revert to atlas's own comment color
-    fg = vim.g.atlas_colors["green"]
-    vim.g.comment_highlight_toggled = 0
-    print("Comment color: green")
-  else
-    fg = vim.g.atlas_colors["muted"]
-    vim.g.comment_highlight_toggled = 1
-    print("Comment color: muted")
+local function highlight_tabs()
+  vim.api.nvim_set_hl(0, "ExtraTab", { fg = "#5f5f5f", ctermfg = 59 })
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    vim.api.nvim_win_call(win, function()
+      if vim.w.extratab_id then pcall(vim.fn.matchdelete, vim.w.extratab_id) end
+      vim.w.extratab_id = vim.fn.matchadd("ExtraTab", "\t")
+    end)
   end
-
-  vim.cmd(string.format("hi Comment guifg=%s ctermfg=%s", fg[1], fg[2]))
 end
 
-vim.keymap.set("n", "<C-s>", toggle_comment_color, { noremap = true, silent = true })
+local function toggle_syntax()
+  if vim.g.syntax_state == 1 then
+    vim.cmd("syntax on")
+    vim.cmd.colorscheme("ghdark")
+    vim.g.syntax_state = 2
+    print("syntax on: ghdark")
+  else
+    vim.cmd.colorscheme("mono")
+    vim.cmd("syntax off")
+    vim.g.syntax_state = 1
+    print("syntax off: mono")
+  end
+
+  highlight_tabs()
+end
+
+vim.api.nvim_create_autocmd("WinNew", { callback = highlight_tabs })
+
+vim.keymap.set("n", "<C-s>", toggle_syntax, { silent = true })
 
 -- =====================================================
 -- Spell Checking 
