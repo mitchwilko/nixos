@@ -1,0 +1,150 @@
+#!/usr/bin/env python
+# Nature — customised copy of Calibre's built-in recipe, tuned for
+# smaller output (email attachment limits). Changes from the original
+# are marked "SIZE:".
+import re
+from collections import defaultdict
+
+from calibre.web.feeds.news import BasicNewsRecipe, classes
+
+BASE = 'https://www.nature.com'
+
+# SIZE: width Nature's image server should send (it resizes on request).
+# 685 is Nature's own in-page width; 500 is smaller still.
+IMAGE_WIDTH = 500
+
+# SIZE: section titles to leave out entirely (exact match). Research
+# papers are usually the biggest by far. Check section names in the
+# log ("==> ..." lines) or on nature.com/nature/current-issue.
+SKIP_SECTIONS = {
+    # 'Articles',
+    # 'Research Briefings',
+}
+
+
+def absurl(url):
+    if url.startswith('/'):
+        url = BASE + url
+    elif url.startswith('http://'):
+        url = 'https' + url[4:]
+    return url
+
+
+def check_words(words):
+    return lambda x: x and frozenset(words.split()).intersection(x.split())
+
+
+def has_all_of(words):
+    return lambda x: x and frozenset(words.split()).issubset(x.split())
+
+
+class Nature(BasicNewsRecipe):
+    title = 'Nature'
+    __author__ = 'Jose Ortiz'
+    description = (
+        'Nature is a weekly international multidisciplinary scientific journal'
+        ' publishing peer-reviewed research in all fields of science and'
+        ' technology on the basis of its originality, importance,'
+        ' interdisciplinary interest, timeliness, accessibility, elegance and'
+        ' surprising conclusions. Nature also provides rapid, authoritative,'
+        ' insightful and arresting news and interpretation of topical and coming'
+        ' trends affecting science, scientists and the wider public.'
+    )
+    language = 'en'
+    encoding = 'UTF-8'
+    no_javascript = True
+    no_stylesheets = True
+
+    # SIZE: one issue per week.
+    oldest_article = 7
+
+    # SIZE: cap articles per section (None = no cap).
+    max_articles_per_feed = 100
+
+    # SIZE: recompress every image. auto_size: higher = smaller
+    # (target is width*height/auto_size bytes). max_size is a hard cap
+    # per image in KB and wins over auto_size.
+    compress_news_images = True
+    compress_news_images_auto_size = 16
+    compress_news_images_max_size = 60
+    scale_news_images_to_device = True
+
+    keep_only_tags = [dict(name='article')]
+
+    remove_tags = [
+        classes('u-hide-print hide-print c-latest-content__item c-context-bar c-pdf-button__container u-js-hide'),
+        dict(name='img', attrs={'class': ['visually-hidden']}),
+        # SIZE: research papers carry large "Extended data" figure
+        # galleries, supplementary material and long reference lists.
+        # Harmless if Nature names them differently; check an article's
+        # HTML for the right data-title values if these don't match.
+        dict(name='section', attrs={'data-title': [
+            'Extended data figures and tables',
+            'Extended data',
+            'Supplementary information',
+            'References',
+            'Source data',
+        ]}),
+    ]
+
+    def parse_index(self):
+        soup = self.index_to_soup(BASE + '/nature/current-issue')
+        self.cover_url = soup.find('img', attrs={'data-test': check_words('issue-cover-image')})['src']
+        try:
+            self.cover_url = re.sub(r'\bw\d+\b', 'w1000', self.cover_url)  # enlarge cover size resolution
+        except Exception:
+            '''
+            failed, img src might have changed, use default width 200
+            '''
+            pass
+
+        section_tags = soup.find_all('section', attrs={'data-container-type': 'issue-section-list'})
+
+        sections = defaultdict(list)
+        ordered_sec_titles = []
+        index = []
+
+        for sec in section_tags:
+            sec_title = self.tag_to_string(sec.find('h2'))
+            # SIZE: skip unwanted sections.
+            if sec_title.strip() in SKIP_SECTIONS:
+                self.log('Skipping section:', sec_title)
+                continue
+            self.log('Section:', sec_title)
+            ordered_sec_titles.append(sec_title)
+            for article in sec.findAll('article'):
+                try:
+                    url = absurl(article.find('a', {'itemprop': check_words('url')})['href'])
+                except TypeError:
+                    continue
+                title = self.tag_to_string(article.find('h3', {'itemprop': has_all_of('name headline')}))
+                date = ' [' + self.tag_to_string(article.find('time', {'itemprop': check_words('datePublished')})) + ']'
+                author = self.tag_to_string(article.find('li', {'itemprop': check_words('creator')}))
+                description = self.tag_to_string(article.find(attrs={'data-test': check_words('article.type')})) + ' • '
+                description += self.tag_to_string(article.find('div', attrs={'itemprop': check_words('description')}))
+                sections[sec_title].append({'title': title, 'url': url, 'description': description, 'date': date, 'author': author})
+
+        for k in ordered_sec_titles:
+            index.append((k, sections[k]))
+        return index
+
+    def preprocess_html(self, soup):
+        for img in soup.findAll('img', {'data-src': True}):
+            if img['data-src'].startswith('//'):
+                img['src'] = 'https:' + img['data-src']
+            else:
+                img['src'] = img['data-src']
+        for div in soup.findAll('div', {'data-component': check_words('article-container')})[1:]:
+            div.extract()
+        return soup
+
+    # SIZE: ask Nature's image server for a smaller image up front,
+    # e.g. media.springernature.com/full/... -> /lw685/...
+    # Before compression even starts, this is the biggest saving.
+    def image_url_processing(self, baseurl, imageurl):
+        return re.sub(
+            r'(media\.springernature\.com/)(?:full|lw\d+|m\d+|w\d+)/',
+            r'\1lw%d/' % IMAGE_WIDTH,
+            imageurl,
+        )
+

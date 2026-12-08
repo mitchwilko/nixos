@@ -27,10 +27,16 @@ let
   calibrePkg = pkgs.calibre;
 
   schedules = {
-    economist = { at = "Sat 06:00:00"; };
-    reuters   = { builtin = "Reuters";       at = "*-*-* 05:30:00"; };
-    ap        = { builtin = "Associated Press"; at = "*-*-* 05:30:00"; };
-    bloomberg = { builtin = "Bloomberg";     at = "Mon..Fri 06:00:00"; };
+    reuters                   = { at = "*-*-* 05:30:00"; };
+    bloomberg                 = { at = "*-*-* 06:00:00"; };
+    finacial_times            = { at = "*-*-* 06:00:00"; }; 
+    nytfeeds                  = { at = "*-*-* 06:00:00"; };
+
+    economist                 = { at = "Sat 06:00:00"; };
+    bloomberg-business-week   = { at = "Sat 06:00:00"; };
+    the_saturday_paper        = { at = "Sat 06:00:00"; };
+    nature                    = { at = "Sat 06:00:00"; };
+    new_scientist_mag         = { at = "Sat 06:00:00"; };
 
     # Custom copy with smaller images — needs recipes/nature.recipe:
     # nature  = { at = "Thu 06:00:00"; };
@@ -142,6 +148,33 @@ in
       ];
 
       # ------------------------------------------------------------
+      # Camoufox support
+      #
+      # Recipes that use Calibre's browser automation (e.g. Reuters)
+      # make Calibre download a generic-Linux Camoufox (Firefox) into
+      # ~/.local/share/calibre-dbin. nix-ld lets that binary start on
+      # NixOS; these are the libraries Firefox loads. If the log says
+      # a .so is missing, add the package that provides it.
+      # ------------------------------------------------------------
+
+      programs.nix-ld = {
+        enable = true;
+        libraries = with pkgs; [
+          stdenv.cc.cc.lib zlib
+          glib gtk3 dbus dbus-glib atk cairo pango gdk-pixbuf
+          freetype fontconfig expat
+          libGL mesa libdrm libxkbcommon wayland
+          alsa-lib libpulseaudio pciutils
+          xorg.libX11 xorg.libXcomposite xorg.libXdamage xorg.libXext
+          xorg.libXfixes xorg.libXrandr xorg.libXrender xorg.libXtst
+          xorg.libXi xorg.libXcursor xorg.libxcb
+        ];
+      };
+
+      # Headless Firefox still needs at least one font to render pages.
+      fonts.packages = [ pkgs.dejavu_fonts ];
+
+      # ------------------------------------------------------------
       # User
       # ------------------------------------------------------------
 
@@ -180,6 +213,12 @@ in
           XDG_CONFIG_HOME = "/var/lib/calibre/.config";
           # Calibre is a Qt app; no display in the container.
           QT_QPA_PLATFORM = "offscreen";
+
+          # Let the Camoufox (Firefox) that Calibre downloads run via
+          # nix-ld. Services don't read login-shell variables, so the
+          # values programs.nix-ld sets are repeated here.
+          NIX_LD = "/run/current-system/sw/share/nix-ld/lib/ld.so";
+          NIX_LD_LIBRARY_PATH = "/run/current-system/sw/share/nix-ld/lib";
         };
 
         scriptArgs = "%i";
@@ -230,14 +269,14 @@ in
               title="''${source%.recipe}"
               echo "==> $name: built-in recipe '$title'"
               # Catch typos early with a helpful hint. Non-fatal:
-              # ebook-convert gives the final verdict.
-              if ! ebook-convert --list-recipes 2>/dev/null \
-                  | sed 's/^[[:space:]]*//' | grep -Fxq "$title"; then
+              # ebook-convert gives the final verdict. The list is
+              # captured first so grep -q can't break the pipe.
+              recipe_list="$(ebook-convert --list-recipes 2>/dev/null \
+                | sed 's/^[[:space:]]*//')" || true
+              if ! grep -Fxq -- "$title" <<<"$recipe_list"; then
                 echo "!! '$title' not found in --list-recipes. Close matches:" >&2
-                ebook-convert --list-recipes 2>/dev/null \
-                  | sed 's/^[[:space:]]*//' \
-                  | grep -iF "$(printf '%s' "$title" | sed 's/^The //' | cut -d' ' -f1)" \
-                  | head -n 10 >&2 || true
+                grep -iF -- "$(printf '%s' "$title" | sed 's/^The //' | cut -d' ' -f1)" \
+                  <<<"$recipe_list" | head -n 10 >&2 || true
               fi
               ;;
           esac
