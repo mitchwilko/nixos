@@ -8,7 +8,8 @@
   ];
 
   home.packages = with pkgs; [
-    zotero
+    # zotero
     libreoffice
+    calibre
   ];
 }

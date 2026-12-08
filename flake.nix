@@ -2,10 +2,10 @@
   description = "My NixOS configuration";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -15,7 +15,7 @@
     };
 
     nix-darwin = {
-      url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
+      url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -23,7 +23,13 @@
       url = "github:nix-community/nixos-generators";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-  }; 
+
+    # Prebuilt Camoufox for Calibre's browser-automation recipes.
+    camoufox-nix = {
+      url = "github:maximoffua/camoufox-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs = {
     self,
@@ -33,7 +39,7 @@
     nix-darwin,
     nixos-generators,
     ...
-  }:
+  }@inputs:
 
   {
     nixosConfigurations = {
@@ -41,8 +47,14 @@
       forge = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
 
+        # Makes `inputs` available to modules (needed by the overlay).
+        specialArgs = { inherit inputs; };
+
         modules = [
           ./hosts/forge
+
+          # Calibre with Camoufox + browserforge (for the calibre container).
+          { nixpkgs.overlays = [ (import ./overlays/calibre-camoufox.nix inputs) ]; }
 
           home-manager.nixosModules.home-manager
           {

@@ -20,6 +20,12 @@ let
   calibreUid = 2010;
   calibreGid = 2010;
 
+  # Calibre from the HOST's pkgs, which includes the camoufox overlay
+  # (overlays/calibre-camoufox.nix, enabled for forge in flake.nix).
+  # The container's own `pkgs` may not include host overlays, so use
+  # this instead of pkgs.calibre inside the container.
+  calibrePkg = pkgs.calibre;
+
   schedules = {
     economist = { at = "Sat 06:00:00"; };
     reuters   = { builtin = "Reuters";       at = "*-*-* 05:30:00"; };
@@ -75,7 +81,7 @@ in
     privateNetwork = true;
 
     hostAddress = "192.168.100.1";
-    localAddress = "192.168.100.7"; # gateway is .4 — change if .5 is taken
+    localAddress = "192.168.100.7";
 
     bindMounts = {
       "/var/lib/calibre" = {
@@ -132,7 +138,7 @@ in
           schedules;
 
       environment.systemPackages = [
-        pkgs.calibre
+        calibrePkg
       ];
 
       # ------------------------------------------------------------
@@ -166,7 +172,7 @@ in
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
 
-        path = [ pkgs.calibre pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gnused ];
+        path = [ calibrePkg pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gnused ];
 
         environment = {
           HOME = "/var/lib/calibre";
