@@ -21,7 +21,7 @@ let
   calibreGid = 2010;
 
   schedules = {
-    economist = { builtin = "The Economist"; at = "Sat 06:00:00"; };
+    economist = { at = "Sat 06:00:00"; };
     reuters   = { builtin = "Reuters";       at = "*-*-* 05:30:00"; };
     ap        = { builtin = "Associated Press"; at = "*-*-* 05:30:00"; };
     bloomberg = { builtin = "Bloomberg";     at = "Mon..Fri 06:00:00"; };
