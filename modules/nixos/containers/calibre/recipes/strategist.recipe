@@ -4,8 +4,9 @@
 #
 # The site's RSS feed (~100 recent posts) lists titles, links and a
 # short summary, not the article text. For each post the recipe
-# downloads the normal article page, and Calibre's auto_cleanup
-# extracts the article from it.
+# downloads the normal article page and keeps just the article (title,
+# date, author, image, text, author bio) using rules written for the
+# site's page layout.
 #
 # (The site's old print view, print-noimages.php, returns HTTP 500
 # for many posts, so it's off by default; see USE_PRINT_VIEW.)
@@ -20,7 +21,7 @@
 # Test:  ebook-convert strategist.recipe test.epub -vv --recipe-specific-option days:4
 import re
 
-from calibre.web.feeds.news import BasicNewsRecipe
+from calibre.web.feeds.news import BasicNewsRecipe, classes
 
 BASE = 'https://www.aspistrategist.org.au'
 
@@ -66,10 +67,54 @@ class TheStrategist(BasicNewsRecipe):
     remove_javascript = True
     remove_empty_feeds = True
 
-    # Extract the article from the full page (drops menus, sidebars,
-    # related-article lists, footers).
-    auto_cleanup = True
-    remove_tags = [] if KEEP_IMAGES else [dict(name='img')]
+    # Exact rules for aspistrategist.org.au article pages (rather than
+    # auto_cleanup, which behaves differently between Calibre versions).
+    # Page layout:
+    #   <article id="post-NNNNN">
+    #     <header> div.entry-title, div.meta (date | author | series)
+    #     div.entry-content  -> share buttons, figure, paragraphs
+    #     div.entry-author   -> author bio, image credit
+    #     div.tags-share-tools, footer  (dropped)
+    # The sidebar's widgets are also <article>s, hence the id match.
+    keep_only_tags = [
+        dict(name='article', attrs={'id': re.compile(r'^post-\d+$')}),
+    ]
+    remove_tags = [
+        classes('share-buttons-container share-buttons wp-print print-options '
+                'tags-share-tools article-share article-tags related-posts'),
+        dict(name=['svg', 'form', 'footer', 'script', 'style', 'noscript']),
+    ] + ([] if KEEP_IMAGES else [dict(name='img')])
+
+    extra_css = '''
+        .entry-title { font-size: 1.5em; font-weight: bold; margin-bottom: 0.3em; }
+        .meta { font-size: small; color: #555; margin-bottom: 1em; }
+        .meta .divider { margin: 0 0.4em; }
+        .meta .dinkus { display: block; font-style: italic; }
+        .entry-author { font-size: small; color: #444; border-top: 1px solid #ccc;
+                        margin-top: 1.5em; padding-top: 0.5em; }
+        .entry-author .label { display: none; }
+        figure, img { display: block; margin: 0.5em auto; max-width: 100%; }
+    '''
+
+    def preprocess_html(self, soup):
+        # The title is a <div>; make it a real heading for the Kindle.
+        t = soup.find(attrs={'class': 'entry-title'})
+        if t is not None:
+            t.name = 'h1'
+        # Drop the empty spacer paragraphs (&nbsp;) in the author box.
+        for p in soup.findAll('p'):
+            if not p.get_text(strip=True) and p.find('img') is None:
+                p.extract()
+        # Prefer a mid-sized image over the 1000px original.
+        for img in soup.findAll('img', srcset=True):
+            for part in img['srcset'].split(','):
+                bits = part.strip().split()
+                if len(bits) == 2 and bits[1] == '768w':
+                    img['src'] = bits[0]
+            del img['srcset']
+            if img.get('sizes'):
+                del img['sizes']
+        return soup
 
     compress_news_images = True
     compress_news_images_max_size = 60

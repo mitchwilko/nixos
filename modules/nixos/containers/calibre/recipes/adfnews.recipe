@@ -1,0 +1,363 @@
+#!/usr/bin/env python
+# ADF News Weekly — Defence news plus the three service newspapers.
+#
+# Sections (in order):
+#   1. Defence News   www.defence.gov.au/news-events/news
+#   2. Navy           news.defence.gov.au/navy
+#   3. Army           news.defence.gov.au/army
+#   4. Air Force      news.defence.gov.au/airforce
+#
+# The service sites carry almost entirely different stories from the
+# main Defence news, so they get their own sections. Every article
+# shows which services it relates to:
+#   - Defence News: the topic label the site gives each story
+#     (e.g. "Army, Air Force").
+#   - Service sites: worked out from which service listings carry the
+#     same story (e.g. a story on all three shows "Navy, Army, Air
+#     Force"). Such stories appear in each of those sections.
+#
+# Neither site has a working RSS feed (both rss.xml files are empty),
+# so the recipe reads the listing pages.
+#
+# Options (--recipe-specific-option key:value):
+#   days:<n>   how far back to include stories (default 7)
+#
+# Test:  ebook-convert adf.recipe adf-test.epub -vv --recipe-specific-option days:7
+import re
+from datetime import datetime, timedelta, timezone
+from html import escape
+from urllib.parse import urljoin, urlparse
+
+from calibre.web.feeds.news import BasicNewsRecipe
+
+DEFENCE = 'https://www.defence.gov.au'
+SERVICE_SITE = 'https://news.defence.gov.au'
+
+# Defence News listing pages to read (page 0 = newest). Two pages
+# cover about three weeks.
+DEFENCE_LISTINGS = [
+    DEFENCE + '/news-events/news',
+    DEFENCE + '/news-events/news?page=1',
+]
+
+SERVICES = [
+    # (path, section title, label used in tags)
+    ('navy', 'Navy', 'Navy'),
+    ('army', 'Army', 'Army'),
+    ('airforce', 'Air Force', 'Air Force'),
+]
+
+# Service-site categories to leave out. Brew Point is lifestyle
+# content: reviews, quizzes and photo galleries. Remove it from this
+# set to include it.
+SKIP_CATEGORIES = {'brew-point'}
+
+
+def _clean(s):
+    return re.sub(r'\s+', ' ', s or '').strip()
+
+
+class ADFNews(BasicNewsRecipe):
+    title = 'ADF News Weekly'
+    __author__ = 'custom'
+    description = 'Defence news and the Navy, Army and Air Force service newspapers.'
+    publisher = 'Department of Defence'
+    category = 'news, defence, Australia, Navy, Army, Air Force'
+    language = 'en_AU'
+    encoding = 'utf-8'
+    publication_type = 'newspaper'
+
+    oldest_article = 7
+    max_articles_per_feed = 100
+    no_stylesheets = True
+    remove_javascript = True
+    remove_empty_feeds = True
+    compress_news_images = True
+    compress_news_images_max_size = 60
+    delay = 1
+
+    extra_css = '''
+        .tags { font-size: small; font-weight: bold; text-transform: uppercase;
+                color: #555; margin-bottom: 0.3em; }
+        .standfirst { font-style: italic; margin-bottom: 0.8em; }
+        .info { font-size: small; color: #555; margin-bottom: 1em; }
+        .figure { margin: 0.8em 0 1.2em 0; }
+        img { display: block; margin: 0 auto; max-width: 100%; }
+        .caption { font-size: small; font-style: italic; color: #444;
+                   text-align: center; margin: 0.3em 0 0 0; }
+        blockquote { font-style: italic; margin: 1em 1.5em; }
+        .source { font-size: small; color: #777; margin-top: 1.5em; }
+    '''
+
+    recipe_specific_options = {
+        'days': {
+            'short': 'How far back to include stories, in days',
+            'long': 'For example 7 for a weekly newsletter',
+            'default': str(oldest_article),
+        },
+    }
+
+    def __init__(self, *args, **kwargs):
+        BasicNewsRecipe.__init__(self, *args, **kwargs)
+        d = self.recipe_specific_options.get('days')
+        if d and isinstance(d, str):
+            self.oldest_article = float(d)
+        self.meta = {}   # article path -> dict(tags, category, author, summary)
+
+    # -----------------------------------------------------------------
+    # Index
+    # -----------------------------------------------------------------
+    def _cutoff(self):
+        return datetime.now(timezone.utc) - timedelta(days=self.oldest_article)
+
+    def _defence_articles(self, cutoff):
+        out, seen = [], set()
+        for url in DEFENCE_LISTINGS:
+            try:
+                soup = self.index_to_soup(url)
+            except Exception as e:
+                self.log.warn('Could not read', url, e)
+                continue
+            for card in soup.findAll('a', attrs={'class': lambda c: c and 'dod-card' in c.split()}):
+                href = card.get('href', '')
+                if not re.match(r'^/news-events/(news|releases)/\d{4}-\d\d-\d\d/', href) or href in seen:
+                    continue
+                seen.add(href)
+                date_el = card.find(attrs={'class': 'dod-card-image-date'})
+                date_s = _clean(date_el.get_text()) if date_el else ''
+                try:
+                    date = datetime.strptime(date_s, '%d %b %Y').replace(tzinfo=timezone.utc)
+                except ValueError:
+                    m = re.search(r'/(\d{4}-\d\d-\d\d)/', href)
+                    date = datetime.strptime(m.group(1), '%Y-%m-%d').replace(tzinfo=timezone.utc)
+                # Listing dates are calendar days; keep the whole cutoff day.
+                if date + timedelta(days=1) < cutoff:
+                    continue
+                h3 = card.find('h3')
+                summary = card.find('p')
+                topic = card.find(attrs={'class': 'dod-card-topic'})
+                tags = _clean(topic.get_text()) if topic else 'Defence'
+                title = _clean(h3.get_text()) if h3 else href
+                self.meta[href] = {
+                    'tags': tags,
+                    'category': '',
+                    'author': '',
+                    'summary': _clean(summary.get_text()) if summary else '',
+                }
+                out.append({
+                    'title': title, 'url': DEFENCE + href,
+                    'date': date.strftime('%d %b'),
+                    'description': '[{}] {}'.format(tags, self.meta[href]['summary']),
+                })
+        return out
+
+    def _service_cards(self, path, cutoff):
+        url = '{}/{}'.format(SERVICE_SITE, path)
+        try:
+            soup = self.index_to_soup(url)
+        except Exception as e:
+            self.log.warn('Could not read', url, e)
+            return []
+        cards, seen = [], set()
+        for card in soup.findAll('article', attrs={'class': lambda c: c and 'newspapersui-card' in c.split()}):
+            t = card.find(attrs={'class': 'card-title'})
+            a = t.find('a', href=True) if t else None
+            if a is None:
+                continue
+            href = a['href']
+            m = re.match(r'^/{}/(?:([a-z-]+)/)?(\d{{4}}-\d\d-\d\d)/([^/?#]+)$'.format(path), href)
+            if not m or href in seen:
+                continue
+            seen.add(href)
+            category_path, _, slug = m.groups()
+            if category_path in SKIP_CATEGORIES:
+                continue
+            tm = card.find('time')
+            try:
+                date = datetime.fromisoformat(tm['datetime'].replace('Z', '+00:00'))
+            except Exception:
+                date = datetime.strptime(m.group(2), '%Y-%m-%d').replace(tzinfo=timezone.utc)
+            if date < cutoff:
+                continue
+            tag = card.select_one('.newspapersui-tags a') if hasattr(card, 'select_one') else None
+            author = card.find(attrs={'class': 'author'})
+            text = card.find(attrs={'class': 'card-text'})
+            cards.append({
+                'href': href, 'slug': slug, 'date': date,
+                'title': _clean(t.get_text()),
+                'category': _clean(tag.get_text()) if tag else '',
+                'author': _clean(author.get_text()) if author else '',
+                'summary': _clean(text.get_text()) if text else '',
+            })
+        return cards
+
+    def parse_index(self):
+        cutoff = self._cutoff()
+        index = []
+
+        defence = self._defence_articles(cutoff)
+        self.log('Defence News:', len(defence), 'stories')
+        if defence:
+            index.append(('Defence News', defence))
+
+        listings = {path: self._service_cards(path, cutoff) for path, _, _ in SERVICES}
+        # Which services carry each story (same slug on several sites)
+        carriers = {}
+        for path, _, label in SERVICES:
+            for c in listings[path]:
+                carriers.setdefault(c['slug'], [])
+                if label not in carriers[c['slug']]:
+                    carriers[c['slug']].append(label)
+
+        for path, section, _ in SERVICES:
+            arts = []
+            for c in sorted(listings[path], key=lambda c: c['date'], reverse=True):
+                tags = ', '.join(carriers[c['slug']])
+                self.meta[c['href']] = {
+                    'tags': tags, 'category': c['category'],
+                    'author': c['author'], 'summary': c['summary'],
+                }
+                label = tags + (' · ' + c['category'] if c['category'] else '')
+                arts.append({
+                    'title': c['title'], 'url': SERVICE_SITE + c['href'],
+                    'date': c['date'].strftime('%d %b'),
+                    'description': '[{}] {}'.format(label, c['summary']),
+                    'author': c['author'],
+                })
+            self.log(section + ':', len(arts), 'stories')
+            if arts:
+                index.append((section, arts))
+        return index
+
+    # -----------------------------------------------------------------
+    # Articles: rebuild each page as clean HTML
+    # -----------------------------------------------------------------
+    def preprocess_raw_html(self, raw, url):
+        path = urlparse(url).path
+        meta = self.meta.get(path, {})
+        soup = self.index_to_soup(raw)
+        if urlparse(url).netloc.endswith('news.defence.gov.au'):
+            return self._service_page(soup, url, meta)
+        return self._defence_page(soup, url, meta)
+
+    def _img(self, src, url, alt=''):
+        if not src:
+            return ''
+        return '<img src="{}" alt="{}">'.format(escape(urljoin(url, src)), escape(alt or ''))
+
+    def _page(self, url, title, meta, info, lead, body):
+        tags = meta.get('tags', '')
+        if meta.get('category'):
+            tags = (tags + ' · ' if tags else '') + meta['category']
+        return (
+            '<html><head><meta charset="utf-8"><title>{t}</title></head><body>'
+            '<p class="tags">{tags}</p><h1>{t}</h1>{info}{lead}{body}'
+            '<p class="source"><a href="{u}">{u}</a></p></body></html>'
+        ).format(t=escape(title), tags=escape(tags), info=info, lead=lead, body=body, u=escape(url))
+
+    def _defence_page(self, soup, url, meta):
+        def og(prop):
+            m = soup.find('meta', attrs={'property': prop})
+            return m.get('content', '') if m else ''
+        title = og('og:title') or _clean(soup.title.get_text() if soup.title else '')
+        summary = og('og:description') or meta.get('summary', '')
+        image = og('og:image')
+
+        main = None
+        art = soup.find('article', attrs={'class': lambda c: c and 'node-type-defence-story' in c.split()})
+        if art is not None:
+            main = art.find('div', attrs={'class': lambda c: c and 'col-lg-8' in c.split()})
+        date = ''
+        body_html = ''
+        if main is not None:
+            d = main.find('p', attrs={'class': lambda c: c and 'h6' in c.split()})
+            date = _clean(d.get_text()) if d else ''
+            content = main.find('def-content')
+            if content is not None:
+                for t in content.findAll(['script', 'style', 'svg', 'button', 'form']):
+                    t.extract()
+                content.name = 'div'
+                body_html = str(content)
+        if not body_html:
+            self.log.warn('No article body found:', url)
+
+        info = '<p class="info">{}</p>'.format(escape(date)) if date else ''
+        lead = ''
+        if summary:
+            lead += '<p class="standfirst">{}</p>'.format(escape(summary))
+        if image:
+            # Calibre turns <figure>/<figcaption> into plain divs, so use
+            # classed divs/paragraphs that the stylesheet can target.
+            lead += '<div class="figure">{}</div>'.format(self._img(image, url))
+        return self._page(url, title, meta, info, lead, body_html)
+
+    def _service_page(self, soup, url, meta):
+        art = soup.find('article', attrs={'class': lambda c: c and 'story-content' in c.split()})
+        if art is None:
+            self.log.warn('No article found:', url)
+            return self._page(url, meta.get('summary', url), meta, '', '', '')
+
+        h1 = art.find('h1')
+        title = _clean(h1.get_text()) if h1 else ''
+
+        author = art.find(attrs={'class': 'author'})
+        tm = art.find('time')
+        info_bits = []
+        if author is not None:
+            info_bits.append('By ' + _clean(author.get_text()))
+        if tm is not None:
+            try:
+                d = datetime.fromisoformat(tm['datetime'].replace('Z', '+00:00'))
+                info_bits.append(d.astimezone().strftime('%-d %B %Y'))
+            except Exception:
+                info_bits.append(_clean(tm.get_text()))
+        info = '<p class="info">{}</p>'.format(escape(' · '.join(info_bits))) if info_bits else ''
+
+        def figure_html(fig):
+            img = fig.find('img')
+            cap = fig.find('figcaption')
+            if img is None:
+                return ''
+            return '<div class="figure">{}{}</div>'.format(
+                self._img(img.get('src') or img.get('data-src'), url, img.get('alt')),
+                '<p class="caption">{}</p>'.format(escape(_clean(cap.get_text()))) if cap else '')
+
+        lead = ''
+        lead_media = art.find('div', attrs={'class': lambda c: c and 'story-media-lead' in c.split()})
+        if lead_media is not None:
+            fig = lead_media.find('figure')
+            if fig is not None:
+                lead = figure_html(fig)
+
+        # Body: text, pull quotes and inline images, in page order
+        parts = []
+        for para in art.findAll('div', attrs={'class': lambda c: c and 'paragraph' in c.split()}):
+            cls = ' '.join(para.get('class', []))
+            if 'paragraph--type--text' in cls:
+                for p in para.findAll(['p', 'h2', 'h3', 'h4', 'ul', 'ol', 'table']):
+                    if p.find_parent(['ul', 'ol', 'table']) is not None:
+                        continue
+                    text = _clean(p.get_text())
+                    # Gallery links ("See more images here.") and empty
+                    # spacer paragraphs aren't useful on a Kindle.
+                    if text.lower().startswith('see more images'):
+                        continue
+                    if not text and p.find('img') is None:
+                        continue
+                    parts.append(str(p))
+            elif 'paragraph--type--pull-quote' in cls:
+                q = para.find('blockquote')
+                cap = para.find('figcaption')
+                if q is not None:
+                    parts.append('<blockquote>{}{}</blockquote>'.format(
+                        escape(_clean(q.get_text())),
+                        ' — ' + escape(_clean(cap.get_text())) if cap else ''))
+            elif 'paragraph--type--image' in cls:
+                fig = para.find('figure')
+                if fig is not None:
+                    parts.append(figure_html(fig))
+        if not parts:
+            # Fallback: any story text blocks
+            for blk in art.findAll('div', attrs={'class': lambda c: c and 'story-text' in c.split()}):
+                parts.append(str(blk))
+        return self._page(url, title or meta.get('summary', ''), meta, info, lead, ''.join(parts))

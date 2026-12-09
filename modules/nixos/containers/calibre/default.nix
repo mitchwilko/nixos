@@ -30,21 +30,23 @@ let
     # reuters                   = { at = "*-*-* 05:30:00"; };
     # bloomberg                 = { at = "*-*-* 06:00:00"; };
     # financial_times           = { at = "*-*-* 06:00:00"; }; 
-    nytfeeds                  = { at = "*-*-* 05:50:00";
+    nytfeeds                  = { at = "*-*-* 06:00:00";
                                    options = [
                                     "comp:yes"                    # compress images
                                     "res:mediumThreeByTwo440"     # smaller image size
                                   ]; 
                                 };
-    strategist                = {
-                                at = "Mon,Wed,Fri 06:30:00";
+    strategist                = { at = "Mon,Wed,Fri 05:50:00";
                                 options = [ "days:4" ];
                               };
 
     economist                 = { at = "Sat 06:10:00"; };
-    bloomberg-business-week   = { at = "Sat 06:00:00"; };
-    the_saturday_paper        = { at = "Sat 06:40:00"; };
+    bloomberg-business-week   = { at = "Sat 06:20:00"; };
     new_scientist_mag         = { at = "Sat 06:30:00"; };
+    the_saturday_paper        = { at = "Sat 06:40:00"; };
+    adfnews                   = { at = "Sat 06:50:00";
+                                  options = [ "days:7" ];
+                                };
     # nature                    = { at = "Sat 06:20:00"; };
 
     # Custom copy with smaller images — needs recipes/nature.recipe:
