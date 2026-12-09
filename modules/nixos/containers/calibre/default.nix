@@ -27,16 +27,25 @@ let
   calibrePkg = pkgs.calibre;
 
   schedules = {
-    reuters                   = { at = "*-*-* 05:30:00"; };
-    bloomberg                 = { at = "*-*-* 06:00:00"; };
-    finacial_times            = { at = "*-*-* 06:00:00"; }; 
-    nytfeeds                  = { at = "*-*-* 06:00:00"; };
+    # reuters                   = { at = "*-*-* 05:30:00"; };
+    # bloomberg                 = { at = "*-*-* 06:00:00"; };
+    # financial_times           = { at = "*-*-* 06:00:00"; }; 
+    nytfeeds                  = { at = "*-*-* 05:50:00";
+                                   options = [
+                                    "comp:yes"                    # compress images
+                                    "res:mediumThreeByTwo440"     # smaller image size
+                                  ]; 
+                                };
+    strategist                = {
+                                at = "Mon,Wed,Fri 06:30:00";
+                                options = [ "days:4" ];
+                              };
 
-    economist                 = { at = "Sat 06:00:00"; };
+    economist                 = { at = "Sat 06:10:00"; };
     bloomberg-business-week   = { at = "Sat 06:00:00"; };
-    the_saturday_paper        = { at = "Sat 06:00:00"; };
-    nature                    = { at = "Sat 06:00:00"; };
-    new_scientist_mag         = { at = "Sat 06:00:00"; };
+    the_saturday_paper        = { at = "Sat 06:40:00"; };
+    new_scientist_mag         = { at = "Sat 06:30:00"; };
+    # nature                    = { at = "Sat 06:20:00"; };
 
     # Custom copy with smaller images — needs recipes/nature.recipe:
     # nature  = { at = "Thu 06:00:00"; };
@@ -140,6 +149,12 @@ in
         // lib.mapAttrs'
           (name: s: lib.nameValuePair "calibre/sources/${name}" {
             text = sourceFor name s;
+          })
+          schedules
+        # One recipe-specific option per line (empty if none).
+        // lib.mapAttrs'
+          (name: s: lib.nameValuePair "calibre/options/${name}" {
+            text = lib.concatMapStrings (o: o + "\n") (s.options or [ ]);
           })
           schedules;
 
@@ -281,6 +296,16 @@ in
               ;;
           esac
 
+          # Recipe-specific options from schedules.<name>.options.
+          opts=()
+          if [ -f "/etc/calibre/options/$name" ]; then
+            while IFS= read -r opt; do
+              [ -n "$opt" ] || continue
+              echo "==> $name: option $opt"
+              opts+=(--recipe-specific-option "$opt")
+            done < "/etc/calibre/options/$name"
+          fi
+
           today="$(date +%F)"
           issues=/var/lib/calibre/issues
           output="$issues/$name-$today.epub"
@@ -301,7 +326,7 @@ in
             # half-written EPUB that looks finished.
             rm -f "$output.part.epub"
             if ! ebook-convert "$source" "$output.part.epub" \
-                --output-profile kindle "''${auth[@]}"; then
+                --output-profile kindle "''${auth[@]}" "''${opts[@]}"; then
               rm -f "$output.part.epub"
               echo "!! $name: ebook-convert failed" >&2
               exit 1

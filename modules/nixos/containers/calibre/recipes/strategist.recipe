@@ -1,0 +1,96 @@
+#!/usr/bin/env python
+# The Strategist — ASPI's analysis and commentary site
+# https://www.aspistrategist.org.au
+#
+# The site's RSS feed (~100 recent posts) lists titles, links and a
+# short summary, not the article text. For each post the recipe
+# downloads the normal article page, and Calibre's auto_cleanup
+# extracts the article from it.
+#
+# (The site's old print view, print-noimages.php, returns HTTP 500
+# for many posts, so it's off by default; see USE_PRINT_VIEW.)
+#
+# Each issue contains every post from the last `days` days, whether or
+# not it was in an earlier issue, so with a daily schedule and days:4
+# every morning's edition is a rolling four-day collection.
+#
+# Options (--recipe-specific-option key:value):
+#   days:<n>   how far back to include posts, in days (default 4)
+#
+# Test:  ebook-convert strategist.recipe test.epub -vv --recipe-specific-option days:4
+import re
+
+from calibre.web.feeds.news import BasicNewsRecipe
+
+BASE = 'https://www.aspistrategist.org.au'
+
+# The site's print view. Off: it returns HTTP 500 for many posts.
+PRINT_URL = BASE + '/wp-content/themes/aspi/print-noimages.php?pid={}'
+USE_PRINT_VIEW = False
+
+# Keep each article's images (compressed below). False = text only.
+KEEP_IMAGES = True
+
+
+class TheStrategist(BasicNewsRecipe):
+    title = 'The Strategist'
+    __author__ = 'custom'
+    description = (
+        "Commentary and analysis from the Australian Strategic Policy "
+        "Institute (ASPI) on defence, security and strategic policy."
+    )
+    publisher = 'Australian Strategic Policy Institute'
+    category = 'news, defence, security, Australia, Indo-Pacific'
+    language = 'en_AU'
+    encoding = 'utf-8'
+    publication_type = 'blog'
+
+    oldest_article = 4
+    max_articles_per_feed = 50
+
+    recipe_specific_options = {
+        'days': {
+            'short': 'Oldest article to download, in days',
+            'long': 'For example, 4 for a rolling four-day edition',
+            'default': str(oldest_article),
+        },
+    }
+
+    def __init__(self, *args, **kwargs):
+        BasicNewsRecipe.__init__(self, *args, **kwargs)
+        d = self.recipe_specific_options.get('days')
+        if d and isinstance(d, str):
+            self.oldest_article = float(d)
+
+    no_stylesheets = True
+    remove_javascript = True
+    remove_empty_feeds = True
+
+    # Extract the article from the full page (drops menus, sidebars,
+    # related-article lists, footers).
+    auto_cleanup = True
+    remove_tags = [] if KEEP_IMAGES else [dict(name='img')]
+
+    compress_news_images = True
+    compress_news_images_max_size = 60
+
+    # Be gentle with the site: any delay makes Calibre download one
+    # article at a time, with a 1-second pause between them. That's
+    # only ~10 seconds for a four-day edition.
+    delay = 1
+
+    feeds = [
+        ('The Strategist', BASE + '/?feed=rss'),
+    ]
+
+    def get_article_url(self, article):
+        link = article.get('link') or article.get('guid')
+        if not USE_PRINT_VIEW:
+            return link
+        # WordPress guid looks like https://www.aspistrategist.org.au/?p=102805
+        guid = article.get('guid') or article.get('id') or ''
+        m = re.search(r'[?&]p=(\d+)', guid)
+        if m:
+            return PRINT_URL.format(m.group(1))
+        self.log.warn('No post id in guid, using normal page:', link)
+        return link
