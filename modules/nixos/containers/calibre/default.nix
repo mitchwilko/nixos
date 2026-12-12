@@ -41,12 +41,13 @@ let
                               };
 
     economist                 = { at = "Sat 06:10:00"; };
-    bloomberg-business-week   = { at = "Sat 06:20:00"; };
-    new_scientist_mag         = { at = "Sat 06:30:00"; };
-    the_saturday_paper        = { at = "Sat 06:40:00"; };
-    adfnews                   = { at = "Sat 06:50:00";
+    the_saturday_paper        = { at = "Sat 06:20:00"; };
+    adfnews                   = { at = "Sat 06:30:00";
                                   options = [ "days:7" ];
                                 };
+
+    new_scientist_mag         = { at = "Sun 06:10:00"; };
+    bloomberg-business-week   = { at = "Sun *-*-02..08 06:10:00"; };
     # nature                    = { at = "Sat 06:20:00"; };
 
     # Custom copy with smaller images — needs recipes/nature.recipe:
@@ -182,9 +183,9 @@ in
           freetype fontconfig expat
           libGL mesa libdrm libxkbcommon wayland
           alsa-lib libpulseaudio pciutils
-          xorg.libX11 xorg.libXcomposite xorg.libXdamage xorg.libXext
-          xorg.libXfixes xorg.libXrandr xorg.libXrender xorg.libXtst
-          xorg.libXi xorg.libXcursor xorg.libxcb
+          libX11 libXcomposite libXdamage libXext
+          libXfixes libXrandr libXrender libXtst
+          libXi libXcursor libxcb
         ];
       };
 
